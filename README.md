@@ -48,16 +48,28 @@ source .venv/bin/activate
 ```
 
 You'll need a Google Cloud project with the Docs and Drive APIs enabled and
-an OAuth client of type "Desktop app". Drop the downloaded credentials at
-`~/.config/gdoc-diff/credentials.json` and run `gdoc auth login` (browser
-opens once; refresh token is cached).
+an OAuth client of type "Desktop app". Download its JSON and run:
 
-If you already use [`gog`](https://github.com/danny/gogcli) you can skip
-the OAuth dance:
+```sh
+gdoc auth login --client-secrets-file ~/Downloads/client_secret_XXXX.json
+```
+
+A browser opens once; the client and refresh token are cached in
+`~/.config/gdoc-diff/`.
+
+If you only need `pull` and `replay`, add `--readonly` to request read-only
+Docs and Drive access. `push` needs the normal login. To mint credentials
+for somewhere else (a server or a container mount) without touching your
+own, add `--config-dir DIR`.
+
+If you already use [`gog`](https://github.com/steipete/gogcli), you can
+reuse its token instead. Recent gog keeps the client secret in its keyring,
+so also pass the downloaded client JSON for the same OAuth client:
 
 ```sh
 gog auth tokens export <your-email> --out /tmp/gogtoken.json
-gdoc auth login --import-gog-token /tmp/gogtoken.json
+gdoc auth login --import-gog-token /tmp/gogtoken.json \
+    --client-secrets-file ~/Downloads/client_secret_XXXX.json
 \rm /tmp/gogtoken.json
 ```
 

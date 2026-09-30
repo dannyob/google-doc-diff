@@ -17,6 +17,7 @@ from google_doc_diff.api import GdocAPI, parse_doc_id
 from google_doc_diff.assets import count_images, extract_image_assets, has_pua_widgets
 from google_doc_diff.ast.from_docs_json import build_document
 from google_doc_diff.auth import (
+    READONLY_SCOPES,
     AuthError,
     auth_status,
     import_gog_token,
@@ -89,20 +90,40 @@ def auth():
 @click.option("--import-gog-token", "gog_token", type=click.Path(path_type=Path),
               help="Import a refresh token from gog auth tokens export <email>.")
 @click.option("--client-secrets-file", "client_secrets", type=click.Path(path_type=Path),
-              help="OAuth client JSON downloaded from the Cloud Console. Required "
-                   "with --import-gog-token, since gog keeps its client secret in "
-                   "the keyring rather than in credentials.json.")
-def auth_login(credentials_file, gog_token, client_secrets):
+              help="OAuth client JSON downloaded from the Cloud Console. Installed "
+                   "as credentials.json. Required with --import-gog-token, since gog "
+                   "keeps its client secret in the keyring rather than in "
+                   "credentials.json.")
+@click.option("--readonly", is_flag=True,
+              help="Request read-only Docs and Drive access. Enough for pull and "
+                   "replay; push needs a normal login.")
+@click.option("--config-dir", type=click.Path(path_type=Path),
+              help="Write credentials.json and token.json here instead of "
+                   "~/.config/gdoc-diff, e.g. to mount into a container.")
+def auth_login(credentials_file, gog_token, client_secrets, readonly, config_dir):
     """Authorize gdoc; cache the refresh token."""
+    if readonly and gog_token:
+        click.echo("auth: --readonly cannot be combined with --import-gog-token; "
+                   "the imported token keeps the scopes gog granted it.", err=True)
+        sys.exit(2)
+    token_path = config_dir / "token.json" if config_dir else None
+    if config_dir and not credentials_file:
+        credentials_file = config_dir / "credentials.json"
+    where = config_dir or "~/.config/gdoc-diff/"
     try:
         if gog_token:
             import_gog_token(gog_token_path=gog_token,
                              client_secrets_path=client_secrets,
+                             out_token_path=token_path,
                              out_creds_path=credentials_file)
-            click.echo("imported gog token to ~/.config/gdoc-diff/")
+            click.echo(f"imported gog token to {where}")
         else:
-            run_oauth_flow(creds_path=credentials_file)
-            click.echo("OAuth flow complete; token cached.")
+            run_oauth_flow(creds_path=credentials_file,
+                           token_path=token_path,
+                           scopes=READONLY_SCOPES if readonly else None,
+                           client_secrets_path=client_secrets)
+            click.echo(f"OAuth flow complete; token cached in {where}"
+                       + (" (read-only)" if readonly else ""))
     except AuthError as e:
         click.echo(f"auth: {e}", err=True)
         sys.exit(2)

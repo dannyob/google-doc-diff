@@ -27,6 +27,13 @@ REQUIRED_SCOPES = [
     "https://www.googleapis.com/auth/drive.file",
 ]
 
+# Enough for pull and replay (Docs get, Drive revisions/comments/export).
+# push needs REQUIRED_SCOPES.
+READONLY_SCOPES = [
+    "https://www.googleapis.com/auth/documents.readonly",
+    "https://www.googleapis.com/auth/drive.readonly",
+]
+
 
 def _is_useful_scope(scope: str) -> bool:
     """Filter out OIDC / identity scopes we don't use. Keeps anything under
@@ -103,32 +110,58 @@ def load_credentials(
     return creds
 
 
+def _write_private(path: Path, obj: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj))
+    path.chmod(0o600)
+
+
 def run_oauth_flow(
     creds_path: Path | None = None,
     token_path: Path | None = None,
     scopes: list[str] | None = None,
+    client_secrets_path: Path | None = None,
 ) -> None:
-    """Run the local-server OAuth flow and cache the resulting refresh token."""
+    """Run the local-server OAuth flow and cache the resulting refresh token.
+
+    The OAuth client comes from `client_secrets_path` (the JSON downloaded
+    from the Cloud Console) if given, otherwise from the client already at
+    `creds_path`. Either way it is (re)written to `creds_path` in the flat
+    shape `load_credentials` reads, so a later `pull` finds it.
+    """
     from google_auth_oauthlib.flow import InstalledAppFlow
 
     creds_path = creds_path or DEFAULT_CREDS_PATH
     token_path = token_path or DEFAULT_TOKEN_PATH
-    if not creds_path.exists():
+    source = client_secrets_path or creds_path
+    if not source.exists():
         raise AuthError(
-            f"OAuth client credentials not found at {creds_path}. Create one "
-            "in the Google Cloud Console (OAuth client of type 'Desktop app') "
-            "and download as JSON."
+            f"No OAuth client at {source}. Create one in the Google Cloud "
+            "Console (OAuth client of type 'Desktop app'), download it as "
+            "JSON, and pass it with --client-secrets-file."
         )
-    flow = InstalledAppFlow.from_client_secrets_file(
-        str(creds_path), scopes or REQUIRED_SCOPES
+    client_id, client_secret = _read_oauth_client(source)
+    if not client_secret:
+        raise AuthError(
+            f"No client_secret in {source}. Pass the OAuth client JSON "
+            "downloaded from the Cloud Console with --client-secrets-file."
+        )
+
+    flow = InstalledAppFlow.from_client_config(
+        {"installed": {
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+            "token_uri": "https://oauth2.googleapis.com/token",
+        }},
+        scopes or REQUIRED_SCOPES,
     )
     creds = flow.run_local_server(port=0)
-    token_path.parent.mkdir(parents=True, exist_ok=True)
-    token_path.write_text(json.dumps({
+    _write_private(creds_path, {"client_id": client_id, "client_secret": client_secret})
+    _write_private(token_path, {
         "refresh_token": creds.refresh_token,
         "scopes": list(creds.scopes or []),
-    }))
-    token_path.chmod(0o600)
+    })
 
 
 def import_gog_token(
