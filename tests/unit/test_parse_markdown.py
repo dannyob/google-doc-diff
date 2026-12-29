@@ -141,6 +141,24 @@ def test_parses_bulleted_list():
     assert all(item.list_id == items[0].list_id for item in items)
 
 
+def test_empty_bullet_at_end_of_document():
+    for marker in ("-", "- "):
+        blocks = parse_body(f"Hello\n\n{marker}\n")
+        assert len(blocks) == 2
+        assert isinstance(blocks[1], ListItem)
+        assert blocks[1].kind == "bulleted"
+        assert blocks[1].runs == []
+
+
+def test_empty_list_item_does_not_consume_the_next_label():
+    items = parse_body("1.\n2. second\n")
+    assert len(items) == 2
+    assert all(isinstance(item, ListItem) and item.kind == "ordered" for item in items)
+    assert items[0].list_id == items[1].list_id
+    assert items[0].runs == []
+    assert items[1].runs[0].text == "second"
+
+
 def test_parses_ordered_list():
     blocks = parse_body("1. first\n1. second\n")
     items = [b for b in blocks if isinstance(b, ListItem)]
