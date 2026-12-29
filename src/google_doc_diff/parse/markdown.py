@@ -314,9 +314,13 @@ def _tokens_to_blocks(tokens: list[Token], attrs: dict) -> list:
                     continue
                 if t.type == "list_item_open":
                     j = i + 1
-                    while j < len(tokens) and tokens[j].type != "inline":
+                    # Empty markers have no inline token. Stop before the next item.
+                    while j < len(tokens) and tokens[j].type not in ("inline", "list_item_close"):
                         j += 1
-                    text, runs, _ = _runs_from_inline(tokens[j])
+                    if j < len(tokens) and tokens[j].type == "inline":
+                        _, runs, _ = _runs_from_inline(tokens[j])
+                    else:
+                        runs = []
                     paragraph_id = None
                     if runs and runs[0].text:
                         m = _LIST_ITEM_ID_RE.match(runs[0].text)
